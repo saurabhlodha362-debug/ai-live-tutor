@@ -1,7 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { Subtopic, DiagramStep } from "./types";
 
-const MODEL = process.env.GEMINI_MODEL || "gemini-flash-latest";
+const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 
 function getClient() {
   const apiKey = process.env.GEMINI_API_KEY;

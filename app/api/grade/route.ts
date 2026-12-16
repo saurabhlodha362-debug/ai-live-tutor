@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     }
 
     const client = new GoogleGenAI({ apiKey });
-    const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
+    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 
     const response = await client.models.generateContent({
       model,
