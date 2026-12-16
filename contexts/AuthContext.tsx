@@ -8,8 +8,8 @@ import {
   ReactNode,
 } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
-import { useRouter } from "next/navigation";
-import { auth, signInWithGoogle, signOutUser } from "@/lib/firebase";
+import { usePathname, useRouter } from "next/navigation";
+import { auth, signInWithGoogle, signOutUser, completeGoogleRedirect } from "@/lib/firebase";
 
 interface AuthContextValue {
   user: User | null;
@@ -24,6 +24,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
     if (!auth) {
@@ -31,16 +32,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
+    // Picks up the user after signInWithGoogle's redirect comes back.
+    completeGoogleRedirect().catch((err) => console.error("redirect sign-in failed", err));
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setLoading(false);
+      // ProtectedRoute handles the signed-out case; this only handles landing
+      // back on /login after signInWithGoogle's redirect completes.
+      if (firebaseUser && pathname === "/login") router.replace("/dashboard");
     });
     return () => unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const signIn = async () => {
-    await signInWithGoogle();
-    router.push("/dashboard");
+    await signInWithGoogle(); // navigates away to Google; resolves only on failure
   };
 
   const signOut = async () => {

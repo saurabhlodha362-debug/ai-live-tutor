@@ -2,7 +2,8 @@ import { initializeApp, getApps, getApp } from "firebase/app";
 import {
   getAuth,
   GoogleAuthProvider,
-  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut as firebaseSignOut,
   Auth,
 } from "firebase/auth";
@@ -40,14 +41,24 @@ export const auth: Auth | null =
 
 const googleProvider = new GoogleAuthProvider();
 
+// signInWithPopup was unreliable ("Couldn't sign in") on browsers that
+// partition/block third-party storage access for the popup's firebaseapp.com
+// origin — a well-known Firebase issue. signInWithRedirect avoids that
+// entirely (full-page navigation, no cross-origin popup storage needed).
 export async function signInWithGoogle() {
   if (!auth) {
     throw new Error(
       "Firebase isn't configured yet — add NEXT_PUBLIC_FIREBASE_* keys to .env.local."
     );
   }
-  const result = await signInWithPopup(auth, googleProvider);
-  // store an ID token in a cookie so middleware/server routes can read it
+  await signInWithRedirect(auth, googleProvider);
+}
+
+/** Call once on app load to finish a signInWithRedirect — picks up the user after Google redirects back. */
+export async function completeGoogleRedirect() {
+  if (!auth) return null;
+  const result = await getRedirectResult(auth);
+  if (!result?.user) return null;
   const idToken = await result.user.getIdToken();
   document.cookie = `session=${idToken}; path=/; max-age=3600; SameSite=Lax`;
   return result.user;
