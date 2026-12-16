@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { getClient, generateContentWithRetry } from "../../../lib/ai";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -21,11 +21,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "GEMINI_API_KEY is not set" }, { status: 500 });
     }
 
-    const client = new GoogleGenAI({ apiKey });
-    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+    const client = getClient();
 
-    const response = await client.models.generateContent({
-      model,
+    const response = await generateContentWithRetry(client, {
       contents: [{ role: "user", parts: [{ text: JSON.stringify(items) }] }],
       config: {
         systemInstruction: `Grade each short-answer response for conceptual correctness against the expected answer (don't require exact wording). Respond with ONLY valid JSON (no markdown fences): {"results":[{"id":"","correct":true|false,"feedback":"one short sentence"}]}`,

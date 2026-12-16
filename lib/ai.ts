@@ -3,7 +3,16 @@ import { Subtopic, DiagramStep } from "./types";
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 
-function getClient() {
+// Fallback chain: if the primary model is overloaded (503) or rate-limited (429),
+// automatically retry on a different free-tier model instead of failing the request.
+const FALLBACK_MODELS = [
+  MODEL,
+  "gemini-2.5-flash-lite",
+  "gemini-flash-lite-latest",
+  "gemini-2.0-flash",
+].filter((m, i, arr) => arr.indexOf(m) === i);
+
+export function getClient() {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error(
@@ -11,6 +20,57 @@ function getClient() {
     );
   }
   return new GoogleGenAI({ apiKey });
+}
+
+function isRetryable(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("503") ||
+    msg.includes("UNAVAILABLE") ||
+    msg.includes("429") ||
+    msg.includes("RESOURCE_EXHAUSTED") ||
+    msg.includes("overloaded") ||
+    msg.includes("high demand")
+  );
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Calls Gemini's generateContent with automatic retries (exponential backoff)
+ * and falls back to alternate free-tier models if one is overloaded (503) or
+ * rate-limited (429). This is what makes "high demand" errors self-heal
+ * instead of surfacing to the user.
+ */
+export async function generateContentWithRetry(
+  client: GoogleGenAI,
+  baseParams: {
+    contents: unknown;
+    config: Record<string, unknown>;
+  }
+) {
+  let lastError: unknown;
+  for (const model of FALLBACK_MODELS) {
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await client.models.generateContent({
+          model,
+          ...baseParams,
+        } as Parameters<typeof client.models.generateContent>[0]);
+      } catch (err) {
+        lastError = err;
+        if (!isRetryable(err)) throw err;
+        if (attempt < maxAttempts) {
+          await sleep(500 * 2 ** (attempt - 1)); // 500ms, 1s, 2s
+        }
+      }
+    }
+    // exhausted retries on this model, try the next one in the fallback chain
+  }
+  throw lastError;
 }
 
 const SYSTEM_PROMPT = `You are an expert tutor and curriculum designer. Given raw study material (text extracted from a PDF/image/notes, or just a topic name), break it into a sequence of digestible sub-topics suitable for a live, spoken, whiteboard-style lesson.
@@ -67,8 +127,7 @@ export async function generateSubtopics(input: {
     });
   }
 
-  const response = await client.models.generateContent({
-    model: MODEL,
+  const response = await generateContentWithRetry(client, {
     contents: [{ role: "user", parts }],
     config: {
       systemInstruction: SYSTEM_PROMPT,
@@ -96,8 +155,7 @@ export async function answerDoubt(input: {
   fullTopicTitle: string;
 }): Promise<string> {
   const client = getClient();
-  const response = await client.models.generateContent({
-    model: MODEL,
+  const response = await generateContentWithRetry(client, {
     contents: [
       {
         role: "user",
@@ -123,8 +181,7 @@ export async function answerDoubt(input: {
 
 export async function generateQuiz(subtopics: Subtopic[]) {
   const client = getClient();
-  const response = await client.models.generateContent({
-    model: MODEL,
+  const response = await generateContentWithRetry(client, {
     contents: [
       {
         role: "user",
