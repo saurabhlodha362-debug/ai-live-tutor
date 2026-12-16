@@ -110,9 +110,9 @@ function TutorPageInner() {
             <AlertTriangle className="text-red-500 mx-auto mb-3" size={28} />
             <p className="font-medium mb-1">Couldn&apos;t build the lesson</p>
             <p className="text-sm text-muted mb-5">{error}</p>
-            {error.includes("ANTHROPIC_API_KEY") ? (
+            {error.includes("GEMINI_API_KEY") ? (
               <p className="text-xs text-muted">
-                Add <code className="px-1 rounded bg-surface-hover">ANTHROPIC_API_KEY</code> to{" "}
+                Add <code className="px-1 rounded bg-surface-hover">GEMINI_API_KEY</code> to{" "}
                 <code className="px-1 rounded bg-surface-hover">.env.local</code>, then retry.
               </p>
             ) : (

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
+import { GoogleGenAI } from "@google/genai";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -16,24 +16,27 @@ export async function POST(req: NextRequest) {
     const { items } = (await req.json()) as { items: GradeItem[] };
     if (!items?.length) return NextResponse.json({ results: [] });
 
-    const apiKey = process.env.ANTHROPIC_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      return NextResponse.json({ error: "ANTHROPIC_API_KEY is not set" }, { status: 500 });
+      return NextResponse.json({ error: "GEMINI_API_KEY is not set" }, { status: 500 });
     }
 
-    const client = new Anthropic({ apiKey });
-    const model = process.env.ANTHROPIC_MODEL || "claude-3-5-sonnet-20241022";
+    const client = new GoogleGenAI({ apiKey });
+    const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
 
-    const response = await client.messages.create({
+    const response = await client.models.generateContent({
       model,
-      max_tokens: 1500,
-      system: `Grade each short-answer response for conceptual correctness against the expected answer (don't require exact wording). Respond with ONLY valid JSON (no markdown fences): {"results":[{"id":"","correct":true|false,"feedback":"one short sentence"}]}`,
-      messages: [{ role: "user", content: JSON.stringify(items) }],
+      contents: [{ role: "user", parts: [{ text: JSON.stringify(items) }] }],
+      config: {
+        systemInstruction: `Grade each short-answer response for conceptual correctness against the expected answer (don't require exact wording). Respond with ONLY valid JSON (no markdown fences): {"results":[{"id":"","correct":true|false,"feedback":"one short sentence"}]}`,
+        responseMimeType: "application/json",
+        maxOutputTokens: 1500,
+      },
     });
 
-    const textBlock = response.content.find((b) => b.type === "text");
-    if (!textBlock || textBlock.type !== "text") throw new Error("AI returned no text content");
-    const cleaned = textBlock.text.trim().replace(/^```(json)?/i, "").replace(/```$/i, "").trim();
+    const text = response.text;
+    if (!text) throw new Error("AI returned no text content");
+    const cleaned = text.trim().replace(/^```(json)?/i, "").replace(/```$/i, "").trim();
     const parsed = JSON.parse(cleaned);
     return NextResponse.json(parsed);
   } catch (err) {

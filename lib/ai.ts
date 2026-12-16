@@ -1,16 +1,16 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { GoogleGenAI } from "@google/genai";
 import { Subtopic, DiagramStep } from "./types";
 
-const MODEL = process.env.ANTHROPIC_MODEL || "claude-3-5-sonnet-20241022";
+const MODEL = process.env.GEMINI_MODEL || "gemini-flash-latest";
 
 function getClient() {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error(
-      "ANTHROPIC_API_KEY is not set. Add it to .env.local to enable AI generation."
+      "GEMINI_API_KEY is not set. Add it to .env.local to enable AI generation."
     );
   }
-  return new Anthropic({ apiKey });
+  return new GoogleGenAI({ apiKey });
 }
 
 const SYSTEM_PROMPT = `You are an expert tutor and curriculum designer. Given raw study material (text extracted from a PDF/image/notes, or just a topic name), break it into a sequence of digestible sub-topics suitable for a live, spoken, whiteboard-style lesson.
@@ -37,6 +37,12 @@ function safeParseJSON(raw: string): unknown {
   return JSON.parse(cleaned);
 }
 
+function textFromResponse(response: { text?: string }): string {
+  const text = response.text;
+  if (!text) throw new Error("AI returned no text content");
+  return text;
+}
+
 export async function generateSubtopics(input: {
   text?: string;
   imageBase64?: string;
@@ -44,40 +50,36 @@ export async function generateSubtopics(input: {
 }): Promise<Subtopic[]> {
   const client = getClient();
 
-  const userContent: Anthropic.Messages.ContentBlockParam[] = [];
+  const parts: Array<Record<string, unknown>> = [];
   if (input.imageBase64 && input.mimeType) {
-    userContent.push({
-      type: "image",
-      source: {
-        type: "base64",
-        media_type: input.mimeType as "image/png" | "image/jpeg" | "image/webp",
+    parts.push({
+      inlineData: {
+        mimeType: input.mimeType,
         data: input.imageBase64,
       },
     });
-    userContent.push({
-      type: "text",
+    parts.push({
       text: "Here is the study material as an image. Extract the content and build the sub-topics as instructed.",
     });
   } else {
-    userContent.push({
-      type: "text",
+    parts.push({
       text: `Study material:\n\n${input.text?.slice(0, 15000) || ""}`,
     });
   }
 
-  const response = await client.messages.create({
+  const response = await client.models.generateContent({
     model: MODEL,
-    max_tokens: 4096,
-    system: SYSTEM_PROMPT,
-    messages: [{ role: "user", content: userContent }],
+    contents: [{ role: "user", parts }],
+    config: {
+      systemInstruction: SYSTEM_PROMPT,
+      responseMimeType: "application/json",
+      maxOutputTokens: 4096,
+    },
   });
 
-  const textBlock = response.content.find((b) => b.type === "text");
-  if (!textBlock || textBlock.type !== "text") {
-    throw new Error("AI returned no text content");
-  }
-
-  const parsed = safeParseJSON(textBlock.text) as { subtopics: Omit<Subtopic, "id">[] };
+  const parsed = safeParseJSON(textFromResponse(response)) as {
+    subtopics: Omit<Subtopic, "id">[];
+  };
 
   return parsed.subtopics.map((s, i) => ({
     id: `sub-${i}`,
@@ -94,39 +96,60 @@ export async function answerDoubt(input: {
   fullTopicTitle: string;
 }): Promise<string> {
   const client = getClient();
-  const response = await client.messages.create({
+  const response = await client.models.generateContent({
     model: MODEL,
-    max_tokens: 500,
-    system:
-      "You are a friendly, concise tutor. The student is mid-lesson on a sub-topic and has a doubt. Answer in 2-4 short sentences, simple language, directly relevant to the current sub-topic. No markdown.",
-    messages: [
+    contents: [
       {
         role: "user",
-        content: `Lesson topic: ${input.fullTopicTitle}\nCurrent sub-topic: ${input.subtopic.title}\nSub-topic explanation so far: ${input.subtopic.explanation}\n\nStudent's doubt: ${input.question}`,
+        parts: [
+          {
+            text: `Lesson topic: ${input.fullTopicTitle}\nCurrent sub-topic: ${input.subtopic.title}\nSub-topic explanation so far: ${input.subtopic.explanation}\n\nStudent's doubt: ${input.question}`,
+          },
+        ],
       },
     ],
+    config: {
+      systemInstruction:
+        "You are a friendly, concise tutor. The student is mid-lesson on a sub-topic and has a doubt. Answer in 2-4 short sentences, simple language, directly relevant to the current sub-topic. No markdown.",
+      maxOutputTokens: 500,
+    },
   });
-  const textBlock = response.content.find((b) => b.type === "text");
-  return textBlock && textBlock.type === "text" ? textBlock.text : "I'm not sure — could you rephrase that?";
+  try {
+    return textFromResponse(response);
+  } catch {
+    return "I'm not sure — could you rephrase that?";
+  }
 }
 
 export async function generateQuiz(subtopics: Subtopic[]) {
   const client = getClient();
-  const response = await client.messages.create({
+  const response = await client.models.generateContent({
     model: MODEL,
-    max_tokens: 3000,
-    system: `Generate a quiz from the given sub-topics: 1-2 MCQs and 1 short-answer question per sub-topic. Respond with ONLY valid JSON (no markdown fences) in this shape:
-{"questions":[{"subtopicId":"","type":"mcq"|"short","question":"","options":["..."] (mcq only, 4 options),"correctAnswer":""}]}`,
-    messages: [
+    contents: [
       {
         role: "user",
-        content: JSON.stringify(
-          subtopics.map((s) => ({ id: s.id, title: s.title, definition: s.definition, explanation: s.explanation }))
-        ),
+        parts: [
+          {
+            text: JSON.stringify(
+              subtopics.map((s) => ({
+                id: s.id,
+                title: s.title,
+                definition: s.definition,
+                explanation: s.explanation,
+              }))
+            ),
+          },
+        ],
       },
     ],
+    config: {
+      systemInstruction: `Generate a quiz from the given sub-topics: 1-2 MCQs and 1 short-answer question per sub-topic. Respond with ONLY valid JSON (no markdown fences) in this shape:
+{"questions":[{"subtopicId":"","type":"mcq"|"short","question":"","options":["..."] (mcq only, 4 options),"correctAnswer":""}]}`,
+      responseMimeType: "application/json",
+      maxOutputTokens: 3000,
+    },
   });
-  const textBlock = response.content.find((b) => b.type === "text");
-  if (!textBlock || textBlock.type !== "text") throw new Error("AI returned no text content");
-  return safeParseJSON(textBlock.text) as { questions: Array<Record<string, unknown>> };
+  return safeParseJSON(textFromResponse(response)) as {
+    questions: Array<Record<string, unknown>>;
+  };
 }
