@@ -10,9 +10,8 @@ const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 // used here, since Gemini frequently retires older aliases.
 const FALLBACK_MODELS = [
   MODEL,
-  "gemini-2.5-pro",
   "gemini-3.5-flash-lite",
-  "gemini-3.5-flash",
+  "gemini-3.1-flash-lite",
 ].filter((m, i, arr) => arr.indexOf(m) === i);
 
 export function getClient() {
