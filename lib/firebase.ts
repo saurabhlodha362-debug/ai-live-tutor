@@ -1,0 +1,60 @@
+import { initializeApp, getApps, getApp } from "firebase/app";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut as firebaseSignOut,
+  Auth,
+} from "firebase/auth";
+
+const firebaseConfig = {
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+};
+
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.projectId
+);
+
+// Firebase must only initialize in the browser, and must never throw at
+// module-load time — a missing/placeholder API key (before the user adds
+// real Firebase keys) would otherwise crash the entire React tree on every
+// page, since this module is imported by the root AuthProvider.
+function getFirebaseAuth(): Auth | null {
+  if (!isFirebaseConfigured) return null;
+  try {
+    const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+    return getAuth(app);
+  } catch (err) {
+    console.error("Firebase failed to initialize — check your .env.local keys.", err);
+    return null;
+  }
+}
+
+export const auth: Auth | null =
+  typeof window !== "undefined" ? getFirebaseAuth() : null;
+
+const googleProvider = new GoogleAuthProvider();
+
+export async function signInWithGoogle() {
+  if (!auth) {
+    throw new Error(
+      "Firebase isn't configured yet — add NEXT_PUBLIC_FIREBASE_* keys to .env.local."
+    );
+  }
+  const result = await signInWithPopup(auth, googleProvider);
+  // store an ID token in a cookie so middleware/server routes can read it
+  const idToken = await result.user.getIdToken();
+  document.cookie = `session=${idToken}; path=/; max-age=3600; SameSite=Lax`;
+  return result.user;
+}
+
+export async function signOutUser() {
+  if (!auth) return;
+  await firebaseSignOut(auth);
+  document.cookie = "session=; path=/; max-age=0";
+}

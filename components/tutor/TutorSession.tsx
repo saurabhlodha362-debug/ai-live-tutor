@@ -1,0 +1,249 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { motion, AnimatePresence } from "framer-motion";
+import { Pause, Play, ArrowRight, MessageCircle, Send, ClipboardCheck } from "lucide-react";
+import { Card } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { Waveform } from "@/components/tutor/Waveform";
+import { DiagramCanvas } from "@/components/tutor/DiagramCanvas";
+import { DefinitionCard } from "@/components/tutor/DefinitionCard";
+import { ProgressBar } from "@/components/tutor/ProgressBar";
+import { speak, pauseSpeech, resumeSpeech, stopSpeech } from "@/lib/tts";
+import { topicStore } from "@/lib/storage";
+import { Topic } from "@/lib/types";
+
+export function TutorSession({
+  topic: initialTopic,
+  initialSubtopicId,
+}: {
+  topic: Topic;
+  initialSubtopicId?: string;
+}) {
+  const [topic, setTopic] = useState(initialTopic);
+  const startIndex = initialSubtopicId
+    ? Math.max(0, initialTopic.subtopics.findIndex((s) => s.id === initialSubtopicId))
+    : 0;
+  const [subIndex, setSubIndex] = useState(startIndex);
+  const [revealCount, setRevealCount] = useState(0);
+  const [speaking, setSpeaking] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [doubt, setDoubt] = useState("");
+  const [doubtAnswer, setDoubtAnswer] = useState<string | null>(null);
+  const [askingDoubt, setAskingDoubt] = useState(false);
+
+  const subtopics = topic.subtopics;
+  const current = subtopics[subIndex];
+  const isLast = subIndex === subtopics.length - 1;
+  const progress = Math.round(((subIndex + (revealCount >= (current?.diagram_steps.length || 1) ? 1 : 0)) / subtopics.length) * 100);
+
+  // Note: this effect is scoped to [subIndex, topic.id] below, so it only
+  // (re)runs when the lesson actually moves to a different sub-topic — React
+  // 18 Strict Mode's dev-only double-invoke still cleans up and reruns it
+  // once harmlessly (no ref-based "already started" guard to fight with it).
+  useEffect(() => {
+    if (!current) return;
+    setRevealCount(0);
+    setDoubtAnswer(null);
+
+    const steps = current.diagram_steps.length || 1;
+    // Fallback timer: not every browser/voice fires speechSynthesis
+    // boundary events reliably, so estimate reveal timing from word count
+    // (~2.5 words/sec at our speaking rate) and drive the diagram from
+    // that. Real onBoundary events (when they fire) only ever push the
+    // reveal forward, never back — the two sources just converge.
+    const wordCount = current.explanation.split(/\s+/).length;
+    const estimatedMs = Math.max(1500, (wordCount / 2.5) * 1000);
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    for (let i = 1; i <= steps; i++) {
+      timers.push(
+        setTimeout(() => {
+          setRevealCount((prev) => Math.max(prev, i));
+        }, (i / steps) * estimatedMs)
+      );
+    }
+
+    const handle = speak(current.explanation, {
+      onStart: () => setSpeaking(true),
+      onBoundary: (frac) => {
+        setRevealCount((prev) => Math.max(prev, Math.ceil(frac * steps)));
+      },
+      onEnd: () => setSpeaking(false),
+    });
+
+    return () => {
+      handle.cancel();
+      timers.forEach(clearTimeout);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subIndex, topic.id]);
+
+  useEffect(() => {
+    const updated = { ...topic, progress: Math.max(topic.progress, progress) };
+    setTopic(updated);
+    topicStore.save(updated);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progress]);
+
+  useEffect(() => stopSpeech, []); // stop speech on unmount
+
+  const togglePause = () => {
+    if (paused) {
+      resumeSpeech();
+      setPaused(false);
+    } else {
+      pauseSpeech();
+      setPaused(true);
+    }
+  };
+
+  const goNext = () => {
+    stopSpeech();
+    setPaused(false);
+    if (!isLast) setSubIndex((i) => i + 1);
+  };
+
+  const goPrev = () => {
+    stopSpeech();
+    setPaused(false);
+    if (subIndex > 0) setSubIndex((i) => i - 1);
+  };
+
+  const askDoubt = async () => {
+    if (!doubt.trim() || !current) return;
+    stopSpeech();
+    setAskingDoubt(true);
+    setDoubtAnswer(null);
+    try {
+      const res = await fetch("/api/doubt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: doubt.trim(),
+          subtopic: current,
+          fullTopicTitle: topic.title,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not answer");
+      setDoubtAnswer(data.answer);
+      speak(data.answer, { onStart: () => setSpeaking(true), onEnd: () => setSpeaking(false) });
+    } catch (err) {
+      setDoubtAnswer(err instanceof Error ? err.message : "Something went wrong answering that.");
+    } finally {
+      setAskingDoubt(false);
+      setDoubt("");
+    }
+  };
+
+  if (!current) {
+    return <Card className="p-8 text-center text-muted">No sub-topics to show.</Card>;
+  }
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-2">
+        <h1 className="text-2xl font-semibold tracking-tight">{topic.title}</h1>
+        <span className="text-xs text-muted">
+          Sub-topic {subIndex + 1} / {subtopics.length}
+        </span>
+      </div>
+      <div className="mb-6">
+        <ProgressBar percent={progress} />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+        {/* LEFT: avatar + canvas */}
+        <div className="lg:col-span-3 space-y-4">
+          <Card className="p-6">
+            <div className="flex gap-6 items-start">
+              <Waveform speaking={speaking && !paused} />
+              <div className="flex-1">
+                <p className="text-xs text-accent font-medium mb-1">Now explaining</p>
+                <h2 className="font-semibold text-lg mb-2">{current.title}</h2>
+                <p className="text-sm text-muted">{current.explanation}</p>
+              </div>
+            </div>
+          </Card>
+
+          <DiagramCanvas steps={current.diagram_steps} revealCount={revealCount} />
+
+          <div className="flex items-center justify-between gap-2">
+            <Button variant="secondary" onClick={goPrev} disabled={subIndex === 0}>
+              Back
+            </Button>
+            <Button variant="secondary" onClick={togglePause}>
+              {paused ? <Play size={15} /> : <Pause size={15} />}
+              {paused ? "Resume" : "Pause"}
+            </Button>
+            {isLast ? (
+              <Link href={`/quiz/${topic.id}`}>
+                <Button>
+                  <ClipboardCheck size={15} /> Take a test on this topic
+                </Button>
+              </Link>
+            ) : (
+              <Button onClick={goNext}>
+                Next <ArrowRight size={15} />
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT: definitions + doubt box */}
+        <div className="lg:col-span-2 space-y-4">
+          <div>
+            <h3 className="text-sm font-medium text-muted mb-2">Key terms</h3>
+            <div className="grid grid-cols-1 gap-3">
+              {subtopics.slice(0, subIndex + 1).map((s) => (
+                <DefinitionCard key={s.id} title={s.title} definition={s.definition} />
+              ))}
+            </div>
+          </div>
+
+          <Card className="p-4">
+            <div className="flex items-center gap-2 mb-3">
+              <MessageCircle size={15} className="text-accent" />
+              <p className="text-sm font-medium">Have a doubt?</p>
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={doubt}
+                onChange={(e) => setDoubt(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && askDoubt()}
+                placeholder="Ask anytime — I'll pause and answer"
+                disabled={askingDoubt}
+                className="flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-accent/40 disabled:opacity-50"
+              />
+              <Button onClick={askDoubt} disabled={askingDoubt || !doubt.trim()} size="sm">
+                <Send size={14} />
+              </Button>
+            </div>
+            <AnimatePresence>
+              {askingDoubt && (
+                <motion.p
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="text-xs text-muted mt-3"
+                >
+                  Thinking…
+                </motion.p>
+              )}
+              {doubtAnswer && !askingDoubt && (
+                <motion.div
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="mt-3 p-3 rounded-xl bg-accent/5 border border-accent/20 text-sm"
+                >
+                  {doubtAnswer}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
