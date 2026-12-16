@@ -70,6 +70,7 @@ export function TutorSession({
         setRevealCount((prev) => Math.max(prev, Math.ceil(frac * steps)));
       },
       onEnd: () => setSpeaking(false),
+      language: topic.language,
     });
 
     return () => {
@@ -123,12 +124,17 @@ export function TutorSession({
           question: doubt.trim(),
           subtopic: current,
           fullTopicTitle: topic.title,
+          language: topic.language,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not answer");
       setDoubtAnswer(data.answer);
-      speak(data.answer, { onStart: () => setSpeaking(true), onEnd: () => setSpeaking(false) });
+      speak(data.answer, {
+        onStart: () => setSpeaking(true),
+        onEnd: () => setSpeaking(false),
+        language: topic.language,
+      });
     } catch (err) {
       setDoubtAnswer(err instanceof Error ? err.message : "Something went wrong answering that.");
     } finally {
@@ -144,7 +150,14 @@ export function TutorSession({
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{topic.title}</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight">{topic.title}</h1>
+          {topic.language === "hi" && (
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-accent/10 text-accent">
+              हिंदी
+            </span>
+          )}
+        </div>
         <span className="text-xs text-muted">
           Sub-topic {subIndex + 1} / {subtopics.length}
         </span>

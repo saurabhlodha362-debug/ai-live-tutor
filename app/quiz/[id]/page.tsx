@@ -32,7 +32,7 @@ export default function QuizPage() {
       const res = await fetch("/api/quiz", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subtopics: t.subtopics }),
+        body: JSON.stringify({ subtopics: t.subtopics, language: t.language ?? "en" }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not generate quiz");

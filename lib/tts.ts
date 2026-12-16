@@ -15,6 +15,7 @@ export function speak(
     onStart?: () => void;
     onEnd?: () => void;
     rate?: number;
+    language?: "en" | "hi";
   } = {}
 ): SpeakHandle {
   if (
@@ -35,8 +36,18 @@ export function speak(
   utterance.pitch = 1;
 
   const voices = synth.getVoices();
-  const preferred = voices.find((v) => /en-US|en-GB/.test(v.lang) && /female|Samantha|Google US English/i.test(v.name));
-  if (preferred) utterance.voice = preferred;
+  if (opts.language === "hi") {
+    utterance.lang = "hi-IN";
+    const hindiVoice =
+      voices.find((v) => /hi-IN/i.test(v.lang)) ||
+      voices.find((v) => /hi[-_]/i.test(v.lang));
+    if (hindiVoice) utterance.voice = hindiVoice;
+    // If no Hindi voice is installed, the browser will still attempt hi-IN
+    // with its default voice rather than silently falling back to English.
+  } else {
+    const preferred = voices.find((v) => /en-US|en-GB/.test(v.lang) && /female|Samantha|Google US English/i.test(v.name));
+    if (preferred) utterance.voice = preferred;
+  }
 
   utterance.onstart = () => opts.onStart?.();
   utterance.onboundary = (e) => {

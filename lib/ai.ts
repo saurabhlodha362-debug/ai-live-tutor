@@ -1,5 +1,21 @@
 import { GoogleGenAI } from "@google/genai";
-import { Subtopic, DiagramStep } from "./types";
+import { Language, Subtopic, DiagramStep } from "./types";
+
+// Closed vocabulary of icon names — must match ICONS in
+// components/tutor/DiagramCanvas.tsx exactly, so the model can only pick
+// names we actually know how to render.
+const ICON_NAMES = [
+  "atom", "brain", "book", "cpu", "database", "globe", "leaf", "sun",
+  "droplet", "zap", "users", "user", "branch", "layers", "target", "clock",
+  "calculator", "code", "flask", "dna", "heart", "eye", "flame", "cloud",
+  "mountain", "tree", "factory", "building", "car", "plane", "rocket",
+  "battery", "bulb", "scale", "shield", "key", "lock", "network", "server",
+  "chart-up", "chart-down", "pie-chart", "bar-chart", "image", "mic",
+  "volume", "wifi", "phone", "laptop", "monitor", "camera", "map-pin",
+  "compass", "coins", "bone", "ear", "egg", "seedling", "recycle",
+  "thermometer", "wind", "waves", "gauge", "link", "box", "puzzle",
+  "filter", "search", "star",
+].join(", ");
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 
@@ -97,23 +113,45 @@ export async function generateContentWithRetry(
   throw lastError;
 }
 
-const SYSTEM_PROMPT = `You are an expert tutor and curriculum designer. Given raw study material (text extracted from a PDF/image/notes, or just a topic name), break it into a sequence of digestible sub-topics suitable for a live, spoken, whiteboard-style lesson.
+function buildSystemPrompt(language: Language): string {
+  const languageInstruction =
+    language === "hi"
+      ? `Write "title", "definition" and "explanation" in simple, natural spoken HINDI using Devanagari script (हिन्दी), the way a friendly Indian teacher explains out loud. Keep internationally-standard technical/scientific terms, names, formulas and numbers in English/Roman where that is how Indian students actually read them (e.g. "न्यूटन का पहला नियम (Newton's First Law)", "CPU", "H2O") — a natural Hinglish mix is fine and expected. Diagram "text" labels (box/circle/icon captions) should be SHORT — 1-3 words — and may stay in English for technical terms or use short Hindi words, whichever reads better on a small label.`
+      : `Write "title", "definition" and "explanation" in simple, clear spoken ENGLISH, the way a friendly teacher explains out loud.`;
+
+  return `You are an expert tutor and curriculum designer AND a skilled whiteboard illustrator. Given raw study material (text extracted from a PDF/image/notes, or just a topic name), break it into a sequence of digestible sub-topics suitable for a live, spoken, whiteboard-style lesson with REALISTIC, clear diagrams — not just abstract boxes.
+
+${languageInstruction}
 
 For EACH sub-topic produce:
 - "title": short heading
 - "definition": one crisp sentence definition
 - "explanation": 3-6 sentences, simple spoken-style explanation a teacher would say out loud
-- "diagram_steps": an ordered list of simple whiteboard drawing instructions that visually build up as the explanation is spoken. Each step is one of:
-  { "type": "box", "id": "a", "text": "CPU", "x": 100, "y": 120 }
-  { "type": "circle", "id": "b", "text": "Memory", "x": 300, "y": 120 }
-  { "type": "text", "id": "c", "text": "note", "x": 200, "y": 240 }
-  { "type": "arrow", "from": "a", "to": "b" }
-  Canvas is 800x450. Keep coordinates inside those bounds with margin. Use 3-6 steps per sub-topic, ids unique within the sub-topic.
+- "diagram_steps": an ordered list of whiteboard drawing instructions that visually build up as the explanation is spoken, like a real teacher sketching a labeled diagram — not a generic flowchart every time. Canvas is 800x450 (x: 0-800, y: 0-450). Use 4-8 steps per sub-topic. Every box/circle/icon needs a unique "id" (used by arrows/lines). Leave at least 90px horizontal and 70px vertical gap between node centers so labels don't overlap.
+
+Pick the step types that best fit what's being taught:
+- { "type": "label", "id": "h1", "text": "Short heading", "x": 40, "y": 30, "color": "blue" } — a bold section heading/caption on the canvas (e.g. naming a stage, a column, a category). Use this to title parts of the diagram, like a real whiteboard.
+- { "type": "icon", "id": "a", "icon": "<one of the allowed names below>", "text": "short caption", "x": 100, "y": 90, "color": "green" } — a real-world object/concept shown as a recognizable icon with a caption underneath. STRONGLY PREFER this over a plain box whenever the thing being described maps to something concrete (an organ, a device, nature, energy, a person, a process icon, etc). Allowed icon names ONLY: ${ICON_NAMES}. If nothing fits, fall back to "box".
+- { "type": "box", "id": "b", "text": "Label (wraps automatically)", "x": 300, "y": 120, "color": "blue" } — a labeled rectangle for a term, step, or component that has no good icon match.
+- { "type": "circle", "id": "c", "text": "Label", "x": 500, "y": 120, "color": "purple" } — for a concept node, a central idea, or a cycle stage.
+- { "type": "arrow", "from": "a", "to": "b", "color": "blue" } — a directed relationship/flow/cause→effect. Add "dashed": true for a weaker/indirect relationship.
+- { "type": "line", "from": "a", "to": "c", "color": "teal" } — a plain (non-directional) connector, e.g. grouping or pairing two things.
+- { "type": "text", "id": "n", "text": "a short side note", "x": 200, "y": 400 } — a small annotation, used sparingly.
+
+Colors available for any step: "blue", "green", "orange", "purple", "red", "teal" — vary them meaningfully (e.g. one color per category, or green for "cause" and red for "effect", or a distinct color for each item being compared) instead of leaving everything blue.
+
+Think about the BEST diagram shape for the concept, like a real teacher would draw, e.g.:
+- A process/cycle → icons or circles arranged left-to-right or in a loop, connected by arrows, each with a "label" heading above the sequence.
+- A comparison (A vs B) → two labeled columns (use "label" for each column header), with matching icons/boxes stacked underneath each.
+- A hierarchy/structure (parts of something) → a top icon/box with arrows branching down to labeled child icons/boxes.
+- Cause and effect → icon/box for the cause (color "red" or "orange") with an arrow to the effect (color "green"), each clearly labeled.
+- A single concept/definition → one central icon or circle with 2-4 labeled satellite boxes around it connected by lines.
 
 Produce 3-6 sub-topics total (fewer for a narrow topic, more for a broad one).
 
 Respond with ONLY valid JSON, no markdown fences, no commentary, in this exact shape:
 {"subtopics":[{"title":"","definition":"","explanation":"","diagram_steps":[...]}]}`;
+}
 
 function safeParseJSON(raw: string): unknown {
   // Strip markdown fences if the model added them despite instructions
@@ -131,8 +169,10 @@ export async function generateSubtopics(input: {
   text?: string;
   imageBase64?: string;
   mimeType?: string;
+  language?: Language;
 }): Promise<Subtopic[]> {
   const client = getClient();
+  const language = input.language ?? "en";
 
   const parts: Array<Record<string, unknown>> = [];
   if (input.imageBase64 && input.mimeType) {
@@ -154,9 +194,9 @@ export async function generateSubtopics(input: {
   const response = await generateContentWithRetry(client, {
     contents: [{ role: "user", parts }],
     config: {
-      systemInstruction: SYSTEM_PROMPT,
+      systemInstruction: buildSystemPrompt(language),
       responseMimeType: "application/json",
-      maxOutputTokens: 4096,
+      maxOutputTokens: 6000,
     },
   });
 
@@ -177,8 +217,14 @@ export async function answerDoubt(input: {
   question: string;
   subtopic: Subtopic;
   fullTopicTitle: string;
+  language?: Language;
 }): Promise<string> {
   const client = getClient();
+  const language = input.language ?? "en";
+  const languageLine =
+    language === "hi"
+      ? "Answer in simple, natural spoken HINDI (Devanagari script), Hinglish-style — keep technical terms/numbers in English where that's how students actually read them."
+      : "Answer in simple, clear spoken ENGLISH.";
   const response = await generateContentWithRetry(client, {
     contents: [
       {
@@ -191,8 +237,7 @@ export async function answerDoubt(input: {
       },
     ],
     config: {
-      systemInstruction:
-        "You are a friendly, concise tutor. The student is mid-lesson on a sub-topic and has a doubt. Answer in 2-4 short sentences, simple language, directly relevant to the current sub-topic. No markdown.",
+      systemInstruction: `You are a friendly, concise tutor. The student is mid-lesson on a sub-topic and has a doubt. Answer in 2-4 short sentences, directly relevant to the current sub-topic. No markdown. ${languageLine}`,
       maxOutputTokens: 500,
     },
   });
@@ -203,8 +248,12 @@ export async function answerDoubt(input: {
   }
 }
 
-export async function generateQuiz(subtopics: Subtopic[]) {
+export async function generateQuiz(subtopics: Subtopic[], language: Language = "en") {
   const client = getClient();
+  const languageLine =
+    language === "hi"
+      ? " Write questions/options/answers in simple HINDI (Devanagari), Hinglish-style, keeping technical terms/numbers in English."
+      : "";
   const response = await generateContentWithRetry(client, {
     contents: [
       {
@@ -224,7 +273,7 @@ export async function generateQuiz(subtopics: Subtopic[]) {
       },
     ],
     config: {
-      systemInstruction: `Generate a quiz from the given sub-topics: 1-2 MCQs and 1 short-answer question per sub-topic. Respond with ONLY valid JSON (no markdown fences) in this shape:
+      systemInstruction: `Generate a quiz from the given sub-topics: 1-2 MCQs and 1 short-answer question per sub-topic.${languageLine} Respond with ONLY valid JSON (no markdown fences) in this shape:
 {"questions":[{"subtopicId":"","type":"mcq"|"short","question":"","options":["..."] (mcq only, 4 options),"correctAnswer":""}]}`,
       responseMimeType: "application/json",
       maxOutputTokens: 3000,

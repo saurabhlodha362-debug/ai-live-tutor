@@ -1,19 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuid } from "uuid";
 import { generateQuiz } from "@/lib/ai";
-import { Subtopic, QuizQuestion } from "@/lib/types";
+import { Language, Subtopic, QuizQuestion } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {
-    const { subtopics } = (await req.json()) as { subtopics: Subtopic[] };
+    const { subtopics, language } = (await req.json()) as {
+      subtopics: Subtopic[];
+      language?: Language;
+    };
     if (!subtopics?.length) {
       return NextResponse.json({ error: "No sub-topics provided" }, { status: 400 });
     }
 
-    const raw = await generateQuiz(subtopics);
+    const raw = await generateQuiz(subtopics, language ?? "en");
     const questions: QuizQuestion[] = raw.questions.map((q) => ({
       id: uuid(),
       subtopicId: String(q.subtopicId),

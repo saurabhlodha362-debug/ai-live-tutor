@@ -1,23 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { answerDoubt } from "@/lib/ai";
-import { Subtopic } from "@/lib/types";
+import { Language, Subtopic } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
 export async function POST(req: NextRequest) {
   try {
-    const { question, subtopic, fullTopicTitle } = (await req.json()) as {
+    const { question, subtopic, fullTopicTitle, language } = (await req.json()) as {
       question: string;
       subtopic: Subtopic;
       fullTopicTitle: string;
+      language?: Language;
     };
 
     if (!question?.trim() || !subtopic) {
       return NextResponse.json({ error: "Missing question or subtopic" }, { status: 400 });
     }
 
-    const answer = await answerDoubt({ question, subtopic, fullTopicTitle });
+    const answer = await answerDoubt({ question, subtopic, fullTopicTitle, language });
     return NextResponse.json({ answer });
   } catch (err) {
     console.error("doubt error", err);

@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { topicStore } from "@/lib/storage";
 import { useAuth } from "@/contexts/AuthContext";
-import { Topic } from "@/lib/types";
+import { Language, Topic } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface ParsedResponse {
@@ -25,6 +25,7 @@ export function UploadZone({ onCreated }: { onCreated?: () => void }) {
   const [typedTopic, setTypedTopic] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [language, setLanguage] = useState<Language>("en");
   const router = useRouter();
   const { user } = useAuth();
 
@@ -40,12 +41,13 @@ export function UploadZone({ onCreated }: { onCreated?: () => void }) {
         subtopics: [],
         progress: 0,
         createdAt: new Date().toISOString(),
+        language,
       };
       await topicStore.save(topic, user?.uid);
       onCreated?.();
       router.push(`/tutor/${topic.id}`);
     },
-    [onCreated, router, user]
+    [onCreated, router, user, language]
   );
 
   const onDrop = useCallback(
@@ -145,6 +147,32 @@ export function UploadZone({ onCreated }: { onCreated?: () => void }) {
           )}
         </AnimatePresence>
       </Card>
+
+      <div className="flex items-center justify-center gap-2">
+        <span className="text-xs text-muted">Explain in:</span>
+        <div className="inline-flex rounded-full border border-border p-0.5 bg-surface">
+          <button
+            type="button"
+            onClick={() => setLanguage("en")}
+            className={cn(
+              "px-3 py-1 rounded-full text-xs font-medium transition-colors",
+              language === "en" ? "bg-accent text-white" : "text-muted hover:text-foreground"
+            )}
+          >
+            English
+          </button>
+          <button
+            type="button"
+            onClick={() => setLanguage("hi")}
+            className={cn(
+              "px-3 py-1 rounded-full text-xs font-medium transition-colors",
+              language === "hi" ? "bg-accent text-white" : "text-muted hover:text-foreground"
+            )}
+          >
+            हिंदी
+          </button>
+        </div>
+      </div>
 
       <div className="flex items-center gap-2">
         <div className="h-px flex-1 bg-border" />

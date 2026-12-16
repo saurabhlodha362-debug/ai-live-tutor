@@ -49,6 +49,7 @@ function TutorPageInner() {
           text: t.rawText,
           imageBase64: t.imageBase64,
           mimeType: t.mimeType,
+          language: t.language ?? "en",
         }),
       });
       const data = await res.json();
