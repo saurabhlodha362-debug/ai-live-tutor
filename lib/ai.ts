@@ -3,13 +3,16 @@ import { Subtopic, DiagramStep } from "./types";
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
 
-// Fallback chain: if the primary model is overloaded (503) or rate-limited (429),
-// automatically retry on a different free-tier model instead of failing the request.
+// Fallback chain: if the primary model is overloaded (503), rate-limited (429),
+// or has been deprecated/retired for this project (404), automatically move to
+// the next model instead of failing the request. Only models confirmed present
+// in this project's v1 ListModels response (with generateContent support) are
+// used here, since Gemini frequently retires older aliases.
 const FALLBACK_MODELS = [
   MODEL,
-  "gemini-2.5-flash-lite",
-  "gemini-flash-lite-latest",
-  "gemini-2.0-flash",
+  "gemini-2.5-pro",
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
 ].filter((m, i, arr) => arr.indexOf(m) === i);
 
 export function getClient() {
@@ -22,7 +25,8 @@ export function getClient() {
   return new GoogleGenAI({ apiKey });
 }
 
-function isRetryable(err: unknown): boolean {
+// Errors worth retrying on the SAME model with backoff (transient/server-side).
+function isRetryableSameModel(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return (
     msg.includes("503") ||
@@ -34,15 +38,30 @@ function isRetryable(err: unknown): boolean {
   );
 }
 
+// Errors that are truly fatal — no point trying other models either
+// (e.g. bad/missing API key, permission denied).
+function isFatal(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("API_KEY_INVALID") ||
+    msg.includes("UNAUTHENTICATED") ||
+    msg.includes("PERMISSION_DENIED") ||
+    msg.includes("401") ||
+    msg.includes("403")
+  );
+}
+
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
  * Calls Gemini's generateContent with automatic retries (exponential backoff)
- * and falls back to alternate free-tier models if one is overloaded (503) or
- * rate-limited (429). This is what makes "high demand" errors self-heal
- * instead of surfacing to the user.
+ * on transient errors (503/429), and falls back to the next model in
+ * FALLBACK_MODELS for anything else recoverable (e.g. a model being
+ * deprecated/404 for this account). Only a truly fatal error (bad API key,
+ * auth) aborts immediately. This is what makes "high demand" / retired-model
+ * errors self-heal instead of surfacing to the user.
  */
 export async function generateContentWithRetry(
   client: GoogleGenAI,
@@ -62,13 +81,19 @@ export async function generateContentWithRetry(
         } as Parameters<typeof client.models.generateContent>[0]);
       } catch (err) {
         lastError = err;
-        if (!isRetryable(err)) throw err;
+        if (isFatal(err)) throw err;
+        if (!isRetryableSameModel(err)) {
+          // e.g. model retired/not found (404) — no point retrying this model,
+          // move straight to the next one in the fallback chain.
+          break;
+        }
         if (attempt < maxAttempts) {
           await sleep(500 * 2 ** (attempt - 1)); // 500ms, 1s, 2s
         }
       }
     }
-    // exhausted retries on this model, try the next one in the fallback chain
+    // either exhausted retries (transient errors) or hit a non-retryable
+    // error for this model — either way, fall through and try the next model.
   }
   throw lastError;
 }
