@@ -283,3 +283,61 @@ export async function generateQuiz(subtopics: Subtopic[], language: Language = "
     questions: Array<Record<string, unknown>>;
   };
 }
+
+const TTS_MODEL = "gemini-2.5-flash-preview-tts";
+
+/**
+ * Generates speech audio via Gemini's TTS model. This model only exists on
+ * the v1beta API (not v1, where the rest of this file's SDK calls default
+ * to), so we hit the REST endpoint directly instead of going through
+ * @google/genai. Returns raw PCM bytes (16-bit signed LE, mono) + sample
+ * rate — caller wraps them into a playable file (see app/api/tts/route.ts).
+ */
+export async function generateSpeech(
+  text: string
+): Promise<{ pcm: Buffer; sampleRate: number }> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error("GEMINI_API_KEY is not set");
+
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text }] }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } },
+            },
+          },
+        }),
+      }
+    );
+    const json = (await res.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
+      }>;
+      error?: { message?: string };
+    };
+
+    if (res.ok) {
+      const inline = json.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      if (!inline?.data) throw new Error("TTS response had no audio data");
+      const rateMatch = /rate=(\d+)/.exec(inline.mimeType ?? "");
+      return {
+        pcm: Buffer.from(inline.data, "base64"),
+        sampleRate: rateMatch ? parseInt(rateMatch[1], 10) : 24000,
+      };
+    }
+
+    lastError = new Error(json.error?.message || `TTS failed (${res.status})`);
+    const retryable = res.status === 503 || res.status === 429;
+    if (!retryable || attempt === 3) throw lastError;
+    await new Promise((r) => setTimeout(r, 500 * 2 ** (attempt - 1)));
+  }
+  throw lastError;
+}
