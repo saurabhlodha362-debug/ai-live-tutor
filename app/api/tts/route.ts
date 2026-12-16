@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateSpeech } from "@/lib/ai";
+import { requireAuth } from "@/lib/auth-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -26,6 +27,9 @@ function pcmToWav(pcm: Buffer, sampleRate: number): Buffer {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await requireAuth(req))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     const { text } = (await req.json()) as { text?: string };
     if (!text?.trim()) {
       return NextResponse.json({ error: "Missing text" }, { status: 400 });

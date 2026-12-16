@@ -53,6 +53,14 @@ export async function signInWithGoogle() {
   return result.user;
 }
 
+/** Fresh ID token for calling our own AI-backed API routes (Authorization header). */
+export async function getAuthHeader(): Promise<Record<string, string>> {
+  const user = auth?.currentUser;
+  if (!user) return {};
+  const token = await user.getIdToken();
+  return { Authorization: `Bearer ${token}` };
+}
+
 export async function signOutUser() {
   if (!auth) return;
   await firebaseSignOut(auth);

@@ -9,6 +9,7 @@ import { DashboardShell } from "@/components/DashboardShell";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { topicStore } from "@/lib/storage";
+import { getAuthHeader } from "@/lib/firebase";
 import { Topic, QuizQuestion } from "@/lib/types";
 import { Loader, Sparkles, CheckCircle2, XCircle, RotateCcw, AlertTriangle } from "lucide-react";
 
@@ -31,7 +32,7 @@ export default function QuizPage() {
     try {
       const res = await fetch("/api/quiz", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
         body: JSON.stringify({ subtopics: t.subtopics, language: t.language ?? "en" }),
       });
       const data = await res.json();
@@ -85,7 +86,7 @@ export default function QuizPage() {
       try {
         const res = await fetch("/api/grade", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
           body: JSON.stringify({ items: shortItems }),
         });
         const data = await res.json();

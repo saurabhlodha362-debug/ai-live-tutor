@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getClient, generateContentWithRetry } from "../../../lib/ai";
+import { requireAuth } from "../../../lib/auth-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -13,6 +14,9 @@ interface GradeItem {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await requireAuth(req))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     const { items } = (await req.json()) as { items: GradeItem[] };
     if (!items?.length) return NextResponse.json({ results: [] });
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateSubtopics } from "@/lib/ai";
+import { requireAuth } from "@/lib/auth-server";
 import { Language } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -7,6 +8,9 @@ export const maxDuration = 90;
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await requireAuth(req))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     const body = await req.json();
     const { text, imageBase64, mimeType, language } = body as {
       text?: string;

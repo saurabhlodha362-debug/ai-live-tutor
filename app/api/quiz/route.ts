@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuid } from "uuid";
 import { generateQuiz } from "@/lib/ai";
+import { requireAuth } from "@/lib/auth-server";
 import { Language, Subtopic, QuizQuestion } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -8,6 +9,9 @@ export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await requireAuth(req))) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     const { subtopics, language } = (await req.json()) as {
       subtopics: Subtopic[];
       language?: Language;

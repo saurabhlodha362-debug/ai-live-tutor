@@ -4,6 +4,8 @@
  * voice, so we generate real audio server-side instead.
  */
 
+import { getAuthHeader } from "./firebase";
+
 export interface SpeakHandle {
   cancel: () => void;
 }
@@ -26,7 +28,7 @@ function speakViaApi(
     try {
       const res = await fetch("/api/tts", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
         body: JSON.stringify({ text }),
       });
       if (!res.ok || cancelled) throw new Error("tts request failed");

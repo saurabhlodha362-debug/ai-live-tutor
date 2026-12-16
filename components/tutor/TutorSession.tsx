@@ -12,6 +12,7 @@ import { DefinitionCard } from "@/components/tutor/DefinitionCard";
 import { ProgressBar } from "@/components/tutor/ProgressBar";
 import { speak, pauseSpeech, resumeSpeech, stopSpeech } from "@/lib/tts";
 import { topicStore } from "@/lib/storage";
+import { getAuthHeader } from "@/lib/firebase";
 import { Topic } from "@/lib/types";
 
 export function TutorSession({
@@ -119,7 +120,7 @@ export function TutorSession({
     try {
       const res = await fetch("/api/doubt", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
         body: JSON.stringify({
           question: doubt.trim(),
           subtopic: current,

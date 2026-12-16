@@ -8,6 +8,7 @@ import { DashboardShell } from "@/components/DashboardShell";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { topicStore } from "@/lib/storage";
+import { getAuthHeader } from "@/lib/firebase";
 import { Topic } from "@/lib/types";
 import { Loader, Sparkles, AlertTriangle } from "lucide-react";
 import { TutorSession } from "@/components/tutor/TutorSession";
@@ -44,7 +45,7 @@ function TutorPageInner() {
     try {
       const res = await fetch("/api/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getAuthHeader()) },
         body: JSON.stringify({
           text: t.rawText,
           imageBase64: t.imageBase64,
