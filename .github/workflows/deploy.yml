@@ -23,3 +23,8 @@ jobs:
           NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ai-live-tutor-b0cd7.firebasestorage.app
           NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "470742674078"
           NEXT_PUBLIC_FIREBASE_APP_ID: 1:470742674078:web:2ae25c5507aa79975de98f
+      - name: Deploy Firebase Hosting (serves auth handler)
+        if: ${{ secrets.FIREBASE_TOKEN != '' }}
+        run: npx -y firebase-tools@13 deploy --only hosting --project ai-live-tutor-b0cd7 --non-interactive
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
