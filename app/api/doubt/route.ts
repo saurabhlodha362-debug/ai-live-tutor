@@ -22,8 +22,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Missing question or subtopic" }, { status: 400 });
     }
 
-    const answer = await answerDoubt({ question, subtopic, fullTopicTitle, language });
-    return NextResponse.json({ answer });
+    const result = await answerDoubt({ question, subtopic, fullTopicTitle, language });
+    return NextResponse.json(result);
   } catch (err) {
     console.error("doubt error", err);
     const message = err instanceof Error ? err.message : "Could not answer doubt";

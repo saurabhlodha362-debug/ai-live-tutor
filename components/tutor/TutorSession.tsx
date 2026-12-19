@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { motion, AnimatePresence } from "framer-motion";
-import { Pause, Play, ArrowRight, MessageCircle, Send, ClipboardCheck } from "lucide-react";
+import { Pause, Play, ArrowRight, MessageCircle, Send, ClipboardCheck, CornerDownLeft } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Waveform } from "@/components/tutor/Waveform";
@@ -13,7 +12,7 @@ import { ProgressBar } from "@/components/tutor/ProgressBar";
 import { speak, pauseSpeech, resumeSpeech, stopSpeech } from "@/lib/tts";
 import { topicStore } from "@/lib/storage";
 import { getAuthHeader } from "@/lib/firebase";
-import { Topic } from "@/lib/types";
+import { Topic, DiagramStep } from "@/lib/types";
 
 export function TutorSession({
   topic: initialTopic,
@@ -32,7 +31,13 @@ export function TutorSession({
   const [paused, setPaused] = useState(false);
   const [doubt, setDoubt] = useState("");
   const [doubtAnswer, setDoubtAnswer] = useState<string | null>(null);
+  const [doubtDiagram, setDoubtDiagram] = useState<DiagramStep[]>([]);
   const [askingDoubt, setAskingDoubt] = useState(false);
+  const [resumeKey, setResumeKey] = useState(0);
+  // Lesson is considered paused for a doubt whenever an answer (or its
+  // loading state) is on screen — the explanation speech was stopped to
+  // ask it, and only "Continue lesson" below picks it back up.
+  const doubtOpen = askingDoubt || doubtAnswer !== null;
 
   const subtopics = topic.subtopics;
   const current = subtopics[subIndex];
@@ -78,8 +83,10 @@ export function TutorSession({
       handle.cancel();
       timers.forEach(clearTimeout);
     };
+    // resumeKey deliberately retriggers this effect: it's how "Continue
+    // lesson" (after a doubt) resumes the explanation for the current sub-topic.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [subIndex, topic.id]);
+  }, [subIndex, topic.id, resumeKey]);
 
   useEffect(() => {
     const updated = { ...topic, progress: Math.max(topic.progress, progress) };
@@ -114,9 +121,10 @@ export function TutorSession({
 
   const askDoubt = async () => {
     if (!doubt.trim() || !current) return;
-    stopSpeech();
+    stopSpeech(); // pauses the lesson — only "Continue lesson" resumes it
     setAskingDoubt(true);
     setDoubtAnswer(null);
+    setDoubtDiagram([]);
     try {
       const res = await fetch("/api/doubt", {
         method: "POST",
@@ -131,6 +139,7 @@ export function TutorSession({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not answer");
       setDoubtAnswer(data.answer);
+      setDoubtDiagram(data.diagram_steps ?? []);
       speak(data.answer, {
         onStart: () => setSpeaking(true),
         onEnd: () => setSpeaking(false),
@@ -142,6 +151,13 @@ export function TutorSession({
       setAskingDoubt(false);
       setDoubt("");
     }
+  };
+
+  const continueLesson = () => {
+    stopSpeech();
+    setDoubtAnswer(null);
+    setDoubtDiagram([]);
+    setResumeKey((k) => k + 1); // retriggers the explanation effect above
   };
 
   if (!current) {
@@ -159,50 +175,83 @@ export function TutorSession({
             </span>
           )}
         </div>
-        <span className="text-xs text-muted">
-          Sub-topic {subIndex + 1} / {subtopics.length}
-        </span>
+        <div className="flex items-center gap-3">
+          <Link href={`/notes/${topic.id}`} className="text-xs text-accent font-medium hover:underline">
+            Exam notes
+          </Link>
+          <span className="text-xs text-muted">
+            Sub-topic {subIndex + 1} / {subtopics.length}
+          </span>
+        </div>
       </div>
       <div className="mb-6">
         <ProgressBar percent={progress} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-        {/* LEFT: avatar + canvas */}
+        {/* LEFT: avatar + canvas, or the doubt pause screen */}
         <div className="lg:col-span-3 space-y-4">
-          <Card className="p-6">
-            <div className="flex gap-6 items-start">
-              <Waveform speaking={speaking && !paused} />
-              <div className="flex-1">
-                <p className="text-xs text-accent font-medium mb-1">Now explaining</p>
-                <h2 className="font-semibold text-lg mb-2">{current.title}</h2>
-                <p className="text-sm text-muted">{current.explanation}</p>
-              </div>
-            </div>
-          </Card>
+          {doubtOpen ? (
+            <>
+              <Card className="p-6 border-accent/30">
+                <div className="flex items-center gap-2 mb-2">
+                  <MessageCircle size={15} className="text-accent" />
+                  <p className="text-xs text-accent font-medium">
+                    Lesson paused — clearing your doubt
+                  </p>
+                </div>
+                {askingDoubt ? (
+                  <p className="text-sm text-muted">Thinking…</p>
+                ) : (
+                  <p className="text-sm">{doubtAnswer}</p>
+                )}
+              </Card>
 
-          <DiagramCanvas steps={current.diagram_steps} revealCount={revealCount} />
+              <DiagramCanvas steps={doubtDiagram} revealCount={doubtDiagram.length} />
 
-          <div className="flex items-center justify-between gap-2">
-            <Button variant="secondary" onClick={goPrev} disabled={subIndex === 0}>
-              Back
-            </Button>
-            <Button variant="secondary" onClick={togglePause}>
-              {paused ? <Play size={15} /> : <Pause size={15} />}
-              {paused ? "Resume" : "Pause"}
-            </Button>
-            {isLast ? (
-              <Link href={`/quiz/${topic.id}`}>
-                <Button>
-                  <ClipboardCheck size={15} /> Take a test on this topic
+              <div className="flex items-center justify-end">
+                <Button onClick={continueLesson} disabled={askingDoubt}>
+                  <CornerDownLeft size={15} /> Continue lesson
                 </Button>
-              </Link>
-            ) : (
-              <Button onClick={goNext}>
-                Next <ArrowRight size={15} />
-              </Button>
-            )}
-          </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <Card className="p-6">
+                <div className="flex gap-6 items-start">
+                  <Waveform speaking={speaking && !paused} />
+                  <div className="flex-1">
+                    <p className="text-xs text-accent font-medium mb-1">Now explaining</p>
+                    <h2 className="font-semibold text-lg mb-2">{current.title}</h2>
+                    <p className="text-sm text-muted">{current.explanation}</p>
+                  </div>
+                </div>
+              </Card>
+
+              <DiagramCanvas steps={current.diagram_steps} revealCount={revealCount} />
+
+              <div className="flex items-center justify-between gap-2">
+                <Button variant="secondary" onClick={goPrev} disabled={subIndex === 0}>
+                  Back
+                </Button>
+                <Button variant="secondary" onClick={togglePause}>
+                  {paused ? <Play size={15} /> : <Pause size={15} />}
+                  {paused ? "Resume" : "Pause"}
+                </Button>
+                {isLast ? (
+                  <Link href={`/quiz/${topic.id}`}>
+                    <Button>
+                      <ClipboardCheck size={15} /> Take a test on this topic
+                    </Button>
+                  </Link>
+                ) : (
+                  <Button onClick={goNext}>
+                    Next <ArrowRight size={15} />
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
         </div>
 
         {/* RIGHT: definitions + doubt box */}
@@ -234,27 +283,12 @@ export function TutorSession({
                 <Send size={14} />
               </Button>
             </div>
-            <AnimatePresence>
-              {askingDoubt && (
-                <motion.p
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="text-xs text-muted mt-3"
-                >
-                  Thinking…
-                </motion.p>
-              )}
-              {doubtAnswer && !askingDoubt && (
-                <motion.div
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="mt-3 p-3 rounded-xl bg-accent/5 border border-accent/20 text-sm"
-                >
-                  {doubtAnswer}
-                </motion.div>
-              )}
-            </AnimatePresence>
+            {doubtOpen && (
+              <p className="text-xs text-muted mt-3">
+                Answer shown on the left, with a quick diagram — hit{" "}
+                <span className="text-accent font-medium">Continue lesson</span> when ready.
+              </p>
+            )}
           </Card>
         </div>
       </div>

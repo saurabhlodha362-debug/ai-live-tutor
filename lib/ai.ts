@@ -119,14 +119,14 @@ function buildSystemPrompt(language: Language): string {
       ? `Write "title", "definition" and "explanation" in simple, natural spoken HINDI using Devanagari script (हिन्दी), the way a friendly Indian teacher explains out loud. Keep internationally-standard technical/scientific terms, names, formulas and numbers in English/Roman where that is how Indian students actually read them (e.g. "न्यूटन का पहला नियम (Newton's First Law)", "CPU", "H2O") — a natural Hinglish mix is fine and expected. Diagram "text" labels (box/circle/icon captions) should be SHORT — 1-3 words — and may stay in English for technical terms or use short Hindi words, whichever reads better on a small label.`
       : `Write "title", "definition" and "explanation" in simple, clear spoken ENGLISH, the way a friendly teacher explains out loud.`;
 
-  return `You are an expert tutor and curriculum designer AND a skilled whiteboard illustrator. Given raw study material (text extracted from a PDF/image/notes, or just a topic name), break it into a sequence of digestible sub-topics suitable for a live, spoken, whiteboard-style lesson with REALISTIC, clear diagrams — not just abstract boxes.
+  return `You are an expert tutor and curriculum designer AND a skilled whiteboard illustrator, specializing right now in Computer Science / Computer Engineering subjects (DSA, OS, DBMS, Computer Networks, OOP, Software Engineering, AI/ML, web/app dev concepts, etc — not spoken/foreign human languages). Given raw study material (text extracted from a PDF/image/notes, or just a topic name), break it into a sequence of digestible sub-topics suitable for a live, spoken, whiteboard-style lesson with REALISTIC, clear diagrams — not just abstract boxes.
 
 ${languageInstruction}
 
 For EACH sub-topic produce:
 - "title": short heading
 - "definition": one crisp sentence definition
-- "explanation": 3-6 sentences, simple spoken-style explanation a teacher would say out loud
+- "explanation": 3-6 sentences, simple spoken-style explanation a teacher would say out loud. Always include ONE concrete, memorable, everyday-life example or analogy (something a human brain naturally sticks to — a real scenario, object, or story) that makes the concept hard to forget, not just a dry technical description.
 - "diagram_steps": an ordered list of whiteboard drawing instructions that visually build up as the explanation is spoken, like a real teacher sketching a labeled diagram — not a generic flowchart every time. Canvas is 800x450 (x: 0-800, y: 0-450). Use 4-8 steps per sub-topic. Every box/circle/icon needs a unique "id" (used by arrows/lines). Leave at least 90px horizontal and 70px vertical gap between node centers so labels don't overlap.
 
 Pick the step types that best fit what's being taught:
@@ -218,13 +218,13 @@ export async function answerDoubt(input: {
   subtopic: Subtopic;
   fullTopicTitle: string;
   language?: Language;
-}): Promise<string> {
+}): Promise<{ answer: string; diagram_steps: DiagramStep[] }> {
   const client = getClient();
   const language = input.language ?? "en";
   const languageLine =
     language === "hi"
-      ? "Answer in simple, natural spoken HINDI (Devanagari script), Hinglish-style — keep technical terms/numbers in English where that's how students actually read them."
-      : "Answer in simple, clear spoken ENGLISH.";
+      ? "Write the answer in simple, natural spoken HINDI (Devanagari script), Hinglish-style — keep technical terms/numbers in English where that's how students actually read them. Diagram \"text\" labels should stay SHORT (1-3 words)."
+      : "Write the answer in simple, clear spoken ENGLISH.";
   const response = await generateContentWithRetry(client, {
     contents: [
       {
@@ -237,14 +237,24 @@ export async function answerDoubt(input: {
       },
     ],
     config: {
-      systemInstruction: `You are a friendly, concise tutor. The student is mid-lesson on a sub-topic and has a doubt. Answer in 2-4 short sentences, directly relevant to the current sub-topic. No markdown. ${languageLine}`,
-      maxOutputTokens: 500,
+      systemInstruction: `You are a friendly, concise tutor. The student is mid-lesson on a sub-topic and has a doubt. ${languageLine}
+
+Respond with ONLY valid JSON (no markdown fences) in this exact shape:
+{"answer": "2-4 short spoken sentences directly resolving the doubt, no markdown", "diagram_steps": [...]}
+
+"diagram_steps" is a SMALL whiteboard diagram (2-5 steps) that clears up exactly this doubt — the same step format used for lessons: {"type":"box"|"circle"|"icon"|"arrow"|"line"|"label"|"text", "id":"...", "text":"...", "x":0-800,"y":0-450,"from":"...","to":"...","color":"blue"|"green"|"orange"|"purple"|"red"|"teal","icon":"<name>"|undefined,"dashed":boolean}. Allowed icon names ONLY: ${ICON_NAMES}. Keep it focused and simple — this is a quick clarifying sketch, not a full lesson diagram. If the doubt is purely conceptual with nothing to usefully draw, return an empty array.`,
+      responseMimeType: "application/json",
+      maxOutputTokens: 1200,
     },
   });
   try {
-    return textFromResponse(response);
+    const parsed = safeParseJSON(textFromResponse(response)) as {
+      answer: string;
+      diagram_steps?: DiagramStep[];
+    };
+    return { answer: parsed.answer, diagram_steps: parsed.diagram_steps ?? [] };
   } catch {
-    return "I'm not sure — could you rephrase that?";
+    return { answer: "I'm not sure — could you rephrase that?", diagram_steps: [] };
   }
 }
 

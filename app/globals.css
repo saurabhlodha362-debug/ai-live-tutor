@@ -53,3 +53,13 @@ body {
     -webkit-backdrop-filter: blur(20px) saturate(180%);
   }
 }
+
+@media print {
+  header {
+    display: none !important;
+  }
+  body {
+    background: white;
+    color: black;
+  }
+}

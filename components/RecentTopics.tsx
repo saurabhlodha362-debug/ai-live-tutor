@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { FileText, Image as ImageIcon, Type, Trash2 } from "lucide-react";
+import { FileText, Image as ImageIcon, Type, Trash2, StickyNote } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { useAuth } from "@/contexts/AuthContext";
 import { topicStore } from "@/lib/storage";
@@ -18,6 +19,7 @@ const iconFor = {
 
 export function RecentTopics({ refreshKey }: { refreshKey: number }) {
   const { user } = useAuth();
+  const router = useRouter();
   const [topics, setTopics] = useState<Topic[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -71,13 +73,28 @@ export function RecentTopics({ refreshKey }: { refreshKey: number }) {
                   <div className="w-9 h-9 rounded-xl bg-accent/10 flex items-center justify-center">
                     <Icon className="text-accent" size={16} />
                   </div>
-                  <button
-                    onClick={(e) => handleDelete(topic.id, e)}
-                    className="opacity-0 group-hover:opacity-100 transition-opacity text-muted hover:text-red-500"
-                    aria-label="Delete topic"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    {topic.subtopics?.length > 0 && (
+                      <button
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          router.push(`/notes/${topic.id}`);
+                        }}
+                        className="text-muted hover:text-accent"
+                        aria-label="View exam notes"
+                      >
+                        <StickyNote size={14} />
+                      </button>
+                    )}
+                    <button
+                      onClick={(e) => handleDelete(topic.id, e)}
+                      className="text-muted hover:text-red-500"
+                      aria-label="Delete topic"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
                 <p className="font-medium text-sm mb-2 line-clamp-2">{topic.title}</p>
                 <div className="w-full h-1.5 rounded-full bg-border overflow-hidden">
